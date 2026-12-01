@@ -512,30 +512,73 @@ M.init_entity_list = function(
                 end
                 items[#items + 1] = item
             end
+            -- The finder takes this panel's zone, so a way out re-opens the panel (a module per entity): Esc / <BS>
+            -- step BACK to it, a confirmed row re-opens it with the cursor on that entity and fires its switch action.
+            local PANELS = { file = "files", project = "projects", workspace = "workspaces", tab = "tabs" }
+            local function reopen()
+                local mod = PANELS[entity_def.name]
+                if mod then
+                    pcall(function()
+                        require("lvim-space.ui." .. mod).init()
+                    end)
+                end
+            end
+            local function jump_and_switch(it)
+                local target_line
+                for line_no, id in pairs(result.id_list_map) do
+                    if tostring(id) == tostring(it._id) then
+                        target_line = line_no
+                        break
+                    end
+                end
+                local win = state.ui and state.ui.content and state.ui.content.win
+                if win and vim.api.nvim_win_is_valid(win) then
+                    vim.api.nvim_set_current_win(win)
+                    if target_line then
+                        pcall(vim.api.nvim_win_set_cursor, win, { target_line, 0 })
+                    end
+                    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(switch_key, true, false, true), "m", false)
+                end
+            end
             picker.open({
                 title = "Filter " .. (state.lang[entity_def.title] or entity_def.name),
                 layout = config.ui.mode,
                 items = items,
+                -- the files are previewed as the search of files does (read off the main thread, following the cursor)
+                preview_file_of = entity_def.name == "file" and function(it)
+                    local path = it and it.path
+                    if not path or path == "" then
+                        return nil
+                    end
+                    return { path = vim.fn.fnamemodify(path, ":p") }
+                end or nil,
+                -- one-shot, as the search of files: the finder closes on select and the panel comes back in the same zone
+                force = { area = { auto_hide = true }, bottom = { auto_hide = true } },
+                replace_before_close = true,
                 on_confirm = function(it)
                     if not it or it._id == nil then
+                        reopen()
                         return
                     end
-                    local target_line
-                    for line_no, id in pairs(result.id_list_map) do
-                        if tostring(id) == tostring(it._id) then
-                            target_line = line_no
-                            break
-                        end
-                    end
-                    local win = state.ui and state.ui.content and state.ui.content.win
-                    if win and vim.api.nvim_win_is_valid(win) then
-                        vim.api.nvim_set_current_win(win)
-                        if target_line then
-                            pcall(vim.api.nvim_win_set_cursor, win, { target_line, 0 })
-                        end
-                        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(switch_key, true, false, true), "m", false)
-                    end
+                    reopen()
+                    -- the panel is drawn by `init`; its list is read live, so the jump waits for the next tick
+                    vim.schedule(function()
+                        -- the refreshed panel replaced `result`'s maps: read the ones it holds now
+                        jump_and_switch(it)
+                    end)
                 end,
+                on_cancel = reopen,
+                keys = {
+                    {
+                        key = "<BS>",
+                        name = "back",
+                        mode = "n",
+                        run = function(_, close)
+                            reopen()
+                            close()
+                        end,
+                    },
+                },
             })
         end, { buffer = buf_handle, noremap = true, silent = true, nowait = true })
     end
