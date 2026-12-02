@@ -162,20 +162,15 @@ local function confirm_new_tab(cb)
         return cb()
     end
     local prompt = ("%d window(s) with unsaved changes will be closed — create the new tab?"):format(modified)
-    local ok_ui, ui = pcall(require, "lvim-ui")
-    if ok_ui and type(ui.confirm) == "function" then
-        ui.confirm({
-            prompt = prompt,
-            default_no = true,
-            callback = function(yes)
-                if yes then
-                    cb()
-                end
-            end,
-        })
-    elseif vim.fn.confirm(prompt, "&Yes\n&No", 2) == 1 then
-        cb()
-    end
+    require("lvim-ui").confirm({
+        prompt = prompt,
+        default_no = true,
+        callback = function(yes)
+            if yes then
+                cb()
+            end
+        end,
+    })
 end
 
 -- ---------------------------------------------------------------------------

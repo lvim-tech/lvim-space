@@ -10,14 +10,12 @@ local ui = require("lvim-space.ui")
 local notify = require("lvim-space.api.notify")
 local metrics = require("lvim-space.core.metrics")
 
-local ok_dim, dim = pcall(require, "lvim-utils.dim")
+local dim = require("lvim-utils.dim")
 --- Hold (true) / release (false) the lvim-utils backdrop veil lift across a load, so the editor never flashes
---- bright while the restore transiently focuses it. Safe no-op if lvim-utils is unavailable or predates the API.
+--- bright while the restore transiently focuses it.
 ---@param on boolean
 local function dim_hold(on)
-    if ok_dim and dim and dim.hold_backdrop then
-        dim.hold_backdrop(on)
-    end
+    dim.hold_backdrop(on)
 end
 
 local M = {}
