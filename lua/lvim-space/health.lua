@@ -9,9 +9,6 @@
 --
 ---@module "lvim-space.health"
 
-local config = require("lvim-space.config")
-local state = require("lvim-space.api.state")
-
 local M = {}
 
 ---Run the lvim-space health checks. Auto-discovered by `:checkhealth lvim-space`.
@@ -39,21 +36,30 @@ function M.check()
     -- The UI chassis: THREE plugins, each reported under its own name so a missing one is named as the
     -- thing to install (the surface is lvim-ui's, the finder is lvim-picker's, the cursor/palette are
     -- lvim-utils'). `lvim-picker` pulls `lvim-fuzzy`; a load error there is reported as the picker's.
+    local missing = false
     for _, dep in ipairs({
         { "lvim-utils.cursor", "lvim-utils", "palette, highlight, cursor hiding" },
         { "lvim-ui.surface", "lvim-ui", "the panel surface, preview, input" },
-        { "lvim-picker", "lvim-picker", "the file search and the / filter (needs lvim-fuzzy)" },
+        { "lvim-picker", "lvim-picker", "the file search and the / filter (needs lvim-fuzzy)", "lvim-fuzzy-picker" },
     }) do
         local ok, err = pcall(require, dep[1])
         if ok then
             health.ok(("%s found (%s)"):format(dep[2], dep[3]))
         else
+            missing = true
             local why = tostring(err):match("^[^\n]*") or ""
             health.error(
-                ("%s not loadable — %s; install lvim-tech/%s (%s)"):format(dep[2], dep[3], dep[2], why)
+                ("%s not loadable — %s; install lvim-tech/%s (%s)"):format(dep[2], dep[3], dep[4] or dep[2], why)
             )
         end
     end
+
+    -- The checks below load the plugin's config, which requires the chassis.
+    if missing then
+        return
+    end
+    local config = require("lvim-space.config")
+    local state = require("lvim-space.api.state")
 
     -- Save directory writable ----------------------------------------------
     local save = config.save and vim.fn.expand(config.save) or nil

@@ -12,7 +12,9 @@ https://github.com/user-attachments/assets/6c20d82b-abb5-445a-a630-2aca3adb76ae
 
 Requires Neovim >= 0.12, [sqlite.lua](https://github.com/kkharji/sqlite.lua), [lvim-utils](https://github.com/lvim-tech/lvim-utils),
 [lvim-ui](https://github.com/lvim-tech/lvim-ui) and [lvim-picker](https://github.com/lvim-tech/lvim-fuzzy-picker) (which pulls
-[lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)).
+[lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)). Optional:
+[lvim-msgarea](https://github.com/lvim-tech/lvim-msgarea) (the area dock),
+[lvim-pack](https://github.com/lvim-tech/lvim-pack) (remote projects).
 
 ### lvim-installer (recommended)
 
@@ -25,6 +27,9 @@ Install and manage it from the LVIM package manager — open the **Plugins** tab
 lvim-installer installs plugins through Neovim's built-in `vim.pack`, so no external plugin manager is needed.
 
 ### Native (vim.pack)
+
+[lvim-pack](https://github.com/lvim-tech/lvim-pack) installs and loads the required plugins by itself (from
+`pack.lua`); other plugin managers do not, so list them as below.
 
 ```lua
 vim.pack.add({
@@ -629,6 +634,8 @@ If `autosave = false`, persist the full state manually:
 - **[lvim-utils](https://github.com/lvim-tech/lvim-utils)** — the colour palette, highlight binding and cursor hiding (**required**)
 - **[lvim-ui](https://github.com/lvim-tech/lvim-ui)** — the panel surface, the file preview and the input popup (**required**)
 - **[lvim-picker](https://github.com/lvim-tech/lvim-fuzzy-picker)** — the file search and the `/` filter; it pulls **[lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)** (**required**)
+- **[lvim-msgarea](https://github.com/lvim-tech/lvim-msgarea)** — the zone the `area` layout docks above (optional)
+- **[lvim-pack](https://github.com/lvim-tech/lvim-pack)** — remote (SSH) projects (optional)
 - **NerdFont** enabled terminal (for icons)
 - **Neovim nightly with `:connect ssh://`** and an `ssh` client — only for remote (SSH) projects
 - **[fd](https://github.com/sharkdp/fd)** — the default file-search command (only needed for search; everything else works without it)

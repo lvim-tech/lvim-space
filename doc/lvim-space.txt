@@ -44,11 +44,17 @@ opens that same picker over the current list.
     input popup. REQUIRED.
   - lvim-picker (lvim-tech/lvim-fuzzy-picker) — the file search and the `/` filter;
     it pulls lvim-fuzzy. REQUIRED.
+  - lvim-msgarea (lvim-tech/lvim-msgarea) — the zone the "area" layout docks
+    above. Optional.
+  - lvim-pack (lvim-tech/lvim-pack) — remote (SSH) projects. Optional.
   - A NerdFont-enabled terminal, for the entity icons.
   - fd (sharkdp/fd) — the default file-search command. Only needed for
     |lvim-space-search|; everything else works without it.
   - A Neovim that has `:connect ssh://` (|remote-ssh|, a recent nightly) and an
     `ssh` client. Only needed for |lvim-space-ssh|.
+
+lvim-pack installs and loads the required plugins by itself (from pack.lua);
+other plugin managers do not, so list them yourself.
 
 Run |lvim-space-health| (`:checkhealth lvim-space`) to verify these.
 
