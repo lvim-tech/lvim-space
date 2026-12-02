@@ -53,7 +53,7 @@ require("lvim-space").setup({})
 - **Files**: Tabs remember their files, window layout, and cursor positions.
 - **Remote (SSH) projects**: A project path may be `ssh://[user@]host[:port]/abs/path`; opening it hands the project over to the server and runs Neovim's `:connect ssh://` (see [Remote (SSH) projects](#remote-ssh-projects)).
 - **Reordering**: Move projects, workspaces, and tabs up/down to organize them exactly how you want.
-- **Picker Search**: File search is the shared lvim-picker finder — fuzzy filter as you type, coloured filetype devicons, `<CR>` to open + add to the tab, `<C-v>`/`<C-x>` to open in a split. Every entity panel also gets a `/` key that opens the picker over its current list.
+- **Picker Search**: File search is the shared lvim-picker finder — fuzzy filter as you type, coloured filetype devicons, `<CR>` to open + add to the tab, `<C-v>`/`<C-x>` to open in a split. Every entity panel also has a filter field over its list (`<C-f>`, `/` or `i`) that filters the rows as you type, and a preview of the row under the cursor: a project's workspaces, a workspace's tabs, a tab's files, a file's text.
 - **Session Management**: Automatically or manually save and restore the state of your workspaces, tabs, and files.
 - **Dockable UI**: The panels, prompts and search render on the lvim-ui surface in one of three modes — `area` (the Emacs-style cmdline zone, default), `float` (a centred modal), or `bottom` (a bottom dock).
 - **NerdFont Icons**: Visual indicators for all entities (project, workspace, tab, file, empty, etc).
@@ -154,7 +154,7 @@ Below are the default keybindings. You can customize these in the `keymappings` 
 | Action  | Split Horizontal | `h`         | Open file in horizontal split (files panel)    |
 | Action  | Move Up          | `K`         | Move selected entity up in order               |
 | Action  | Move Down        | `J`         | Move selected entity down in order             |
-| Action  | Filter           | `/`         | Open the picker over the current list to filter and jump |
+| Action  | Filter           | `/`         | Type into the filter field over the list (also `<C-f>`, `i`) |
 | Action  | Update Nvim      | `u`         | Remote project: connect and pick Neovim's "Update Nvim" on the server (projects panel) |
 | Action  | Help             | `g?`        | The keymap **cheatsheet** (also a `help` chip on the footer bar) |
 | Nav     | Sector Down      | `<C-j>`     | Descend the focus sector (list → footer bar → messages) |
@@ -633,7 +633,7 @@ If `autosave = false`, persist the full state manually:
 - **[sqlite.lua](https://github.com/kkharji/sqlite.lua)** — the session persistence backend (**required**; no state can be stored without it)
 - **[lvim-utils](https://github.com/lvim-tech/lvim-utils)** — the colour palette, highlight binding and cursor hiding (**required**)
 - **[lvim-ui](https://github.com/lvim-tech/lvim-ui)** — the panel surface, the file preview and the input popup (**required**)
-- **[lvim-picker](https://github.com/lvim-tech/lvim-fuzzy-picker)** — the file search and the `/` filter; it pulls **[lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)** (**required**)
+- **[lvim-picker](https://github.com/lvim-tech/lvim-fuzzy-picker)** — the file search; it pulls **[lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)** (**required**)
 - **[lvim-msgarea](https://github.com/lvim-tech/lvim-msgarea)** — the zone the `area` layout docks above (optional)
 - **[lvim-pack](https://github.com/lvim-tech/lvim-pack)** — remote (SSH) projects (optional)
 - **NerdFont** enabled terminal (for icons)

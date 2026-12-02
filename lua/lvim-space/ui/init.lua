@@ -32,6 +32,7 @@ local lvim_cursor = require("lvim-utils.cursor")
 local surface = require("lvim-ui.surface")
 local lvim_ui = require("lvim-ui")
 local uipreview = require("lvim-ui.preview")
+local filter = require("lvim-space.ui.filter")
 local picker_source = require("lvim-picker.source")
 local rows = require("lvim-space.ui.rows")
 local keymaps = require("lvim-space.core.keymaps")
@@ -62,8 +63,8 @@ end
 ---@field buf integer|nil  The list block's buffer (filled by the provider's `keys`)
 ---@field win integer|nil  The list block's window
 ---@field preview LvimSpacePreviewSpec|nil  The CURRENT view's preview spec (nil = this view has none)
----@field shown string|nil  The file path the preview currently renders (re-read only on a change)
----@field shown_h integer  Its line count — the preview's natural height
+---@field shown string|false|nil  What the preview shows now (a file path / the rows' text) — redrawn only on a change
+---@field preview_rows integer  How many lines that is (0 = nothing): how far the minimum height applies
 
 ---@class LvimSpacePanelHandle
 ---@field state table  The live lvim-ui.surface state (`.close`, `.set_footer`, `.reposition`, …)
@@ -190,8 +191,10 @@ end
 ---@field width number|nil  Its share of the editor width (side = left/right; default 0.5)
 ---@field numbers boolean|nil  Line numbers in the preview (default true)
 ---@field empty string|nil  The "nothing to preview" placeholder text
----@field initial_path string|nil  The INITIAL selection's file path — pre-sizes the preview so the panel
---- reserves its full height on the first pass (no async grow / zone bounce). Resolved by the caller pre-open.
+
+---@type integer?  the buffer of the live panel's search field
+local search_buf
+local bind_search_keys
 
 ---Whether the surface carries a preview BLOCK at all. The block is built once, at open, for EVERY view —
 ---even the three that never show it — because a docked/parked preview can be swapped in place, while a
@@ -208,21 +211,6 @@ end
 local function preview_side()
     local side = ((config.ui or {}).preview or {}).side
     return side == "left" and "left" or "right"
-end
-
----The natural HEIGHT (line count) of the preview for `path` — read synchronously so the panel reserves the
----right number of rows in the SAME pass that docks the preview (an async grow would bounce the zone).
----@param path string|nil
----@return integer rows
-local function preview_height(path)
-    if type(path) ~= "string" or path == "" then
-        return 1
-    end
-    local ok, lines = pcall(picker_source.read_preview, path, preview_lines())
-    if ok and type(lines) == "table" and #lines > 0 then
-        return #lines
-    end
-    return 1
 end
 
 ---@class LvimSpacePanelSpec
@@ -273,11 +261,17 @@ M.set_rows = function(buf, spans)
         return
     end
     panel.spans = spans or {}
+    filter.rewritten()
     if panel.set_spans then
         panel.set_spans(panel.spans) -- the provider renders from these on its next paint
     end
     if panel.list_pan and panel.list_pan.refresh then
         panel.list_pan.refresh()
+    end
+    -- what the preview shows follows the rows (an entity added or deleted inside the one under the cursor)
+    local pv = panel.preview and panel.preview()
+    if pv and pv.refresh then
+        pv.refresh()
     end
     -- A CRUD op (add / delete) changes the row count: the in-place repaint above only rewrites the buffer,
     -- it does NOT re-reserve the zone — so a new row would be clipped by the old dock height. Re-fit the
@@ -289,6 +283,59 @@ M.set_rows = function(buf, spans)
         if panel.state and panel.state.relayout then
             panel.state.relayout()
         end
+    end
+end
+
+---Hand the view's context to the search field: what it filters.
+---@param ctx table  what `common.init_entity_list` returns
+M.attach_filter = function(ctx)
+    filter.attach({
+        buf = ctx.buf,
+        ctx = ctx,
+        spans = function()
+            return panel and panel.spans or {}
+        end,
+        repaint = function(spans)
+            M.set_rows(ctx.buf, spans)
+        end,
+        no_match = "No matches",
+    })
+end
+
+---Narrow the list to the query; the selection goes to the first row and the preview follows it.
+---@param q string
+M.filter_list = function(q)
+    if not (panel and is_valid_win(panel.win) and filter.set(q)) then
+        return
+    end
+    pcall(api.nvim_win_set_cursor, panel.win, { 1, 0 })
+    M.refresh_selection()
+end
+
+---Repaint the selected row and the preview after the cursor was moved from outside the list.
+M.refresh_selection = function()
+    if not panel then
+        return
+    end
+    if panel.list_pan and panel.list_pan.refresh then
+        panel.list_pan.refresh()
+    end
+    local pv = panel.preview and panel.preview()
+    if pv and pv.refresh then
+        pv.refresh()
+    end
+end
+
+---Type into the search field.
+M.focus_search = function()
+    if not (search_buf and is_valid_buf(search_buf)) then
+        return
+    end
+    local w = vim.fn.bufwinid(search_buf)
+    if w ~= -1 then
+        api.nvim_set_current_win(w)
+        vim.cmd("startinsert!")
+        lvim_cursor.update()
     end
 end
 
@@ -313,6 +360,50 @@ local function set_view(win, selected, total)
     local top = math.max(1, math.min(selected - h + 1, math.max(1, total - h + 1)))
     api.nvim_win_call(win, function()
         vim.fn.winrestview({ topline = top, lnum = selected, col = 0, leftcol = 0, curswant = 0 })
+    end)
+end
+
+---Back from the search field to the list, in normal mode.
+local function leave_search()
+    vim.cmd("stopinsert")
+    if panel and is_valid_win(panel.win) then
+        api.nvim_set_current_win(panel.win)
+        lvim_cursor.update()
+        M.refresh_selection()
+    end
+end
+
+---The keys of the search field: move the selection while typing, `<CR>` acts on it, `<Esc>` goes to the list.
+---@param buf integer
+function bind_search_keys(buf)
+    pcall(lvim_cursor.mark_cursor_buffer, buf)
+    local function map(modes, keys, fn)
+        for _, lhs in ipairs(keys) do
+            vim.keymap.set(modes, lhs, fn, { buffer = buf, nowait = true, silent = true })
+        end
+    end
+    local function move(step)
+        if not (panel and is_valid_win(panel.win)) then
+            return
+        end
+        local n = api.nvim_buf_line_count(panel.buf)
+        local row = math.max(1, math.min(n, selected_row(panel.win) + step))
+        pcall(api.nvim_win_set_cursor, panel.win, { row, 0 })
+        M.refresh_selection()
+    end
+    map({ "i", "n" }, { "<C-j>", "<C-n>", "<Down>" }, function()
+        move(1)
+    end)
+    map({ "i", "n" }, { "<C-k>", "<C-p>", "<Up>" }, function()
+        move(-1)
+    end)
+    map({ "i", "n" }, { "<Esc>", "<C-f>" }, leave_search)
+    map({ "i", "n" }, { "<CR>" }, function()
+        leave_search()
+        -- the panel's own <CR> on the selected row, once the list is the current buffer
+        vim.schedule(function()
+            api.nvim_feedkeys(api.nvim_replace_termcodes("<CR>", true, false, true), "m", false)
+        end)
     end)
 end
 
@@ -399,13 +490,33 @@ local function open_panel(spec)
         initialized = false,
         preview = spec.preview,
         shown = nil,
-        -- PRE-SIZE the preview from the INITIAL selection BEFORE the surface reserves the zone: else the panel
-        -- reserves list-only height, then the first `update` reads the file and RELAYOUTS to grow — bouncing
-        -- the zone (a `cmdheight` shudder of the editor above) on the way back from search. Only the line count
-        -- is read here (`shown` stays nil, so the first `update` still renders the file — but with `shown_h`
-        -- already correct, so it does NOT relayout). The picker sizes its preview synchronously the same way.
-        shown_h = preview_height(spec.preview and spec.preview.initial_path),
+        preview_rows = 0,
     }
+    ---The rows of the list as they are now: the panel's height follows THEM (the finders' rule).
+    ---@return integer
+    local function list_rows()
+        local n = (list.initialized and is_valid_buf(list.buf)) and api.nvim_buf_line_count(list.buf) or #list.lines
+        return math.max(1, n)
+    end
+    ---The preview shows `n` lines now. The panel keeps its minimum height only as far as the preview can fill
+    ---it, so a shorter / longer one may change the height: re-fit then (scheduled — this runs inside a paint,
+    ---at open before the frame can reflow).
+    ---@param pan table
+    ---@param n integer
+    local function preview_has(pan, n)
+        local old = list.preview_rows
+        list.preview_rows = n
+        local st = pan.frame
+        -- only when it can matter: the list is shorter than the preview, and the length is below any minimum
+        if not st or math.min(old, 100) == math.min(n, 100) or math.max(old, n) <= list_rows() then
+            return
+        end
+        vim.schedule(function()
+            if st.relayout and panel and panel.state == st then
+                st.relayout()
+            end
+        end)
+    end
     ---@type table|nil, table|nil  the live panel handles (captured by each provider's `keys`)
     local list_pan, preview_pan
     ---@type table  the content-block provider
@@ -426,8 +537,7 @@ local function open_panel(spec)
         -- reserve, which itself caps at `config.dock.geometry.area.height`), so the panel content-fits UP TO the
         -- one central height authority and grows exactly like the pickers — no self-cap of its own.
         size = function()
-            local n = (list.initialized and is_valid_buf(list.buf)) and api.nvim_buf_line_count(list.buf) or #list.lines
-            return nil, math.max(1, n)
+            return nil, list_rows() + 1 -- the row under the search field
         end,
         keys = function(map, pan, st)
             list.buf = pan.buf
@@ -481,56 +591,76 @@ local function open_panel(spec)
         blocks[#blocks + 1] = {
             id = "preview",
             -- When the stack does not fit the cap, the PREVIEW is the panel that gives up rows — the chassis'
-            -- own protection rule. So the LIST always keeps its content height and never jumps while you scroll
-            -- through files of wildly different lengths, side by side or stacked.
+            -- own protection rule.
             shrink_first = true,
             provider = {
                 hide_cursor = true,
-                -- The preview's share of the width, and its OWN natural height — the shown file's line count, in
-                -- EVERY direction. The frame then fits the content of both panels (the taller one when they sit
-                -- side by side, their sum when stacked) and the central `dock.geometry` cap clamps it — so the
-                -- panel is never taller than the file it shows. `shrink_first` on this block means the PREVIEW is
-                -- the one that gives up rows when that does not fit, so the LIST keeps its own content height and
-                -- never shrinks/jumps as you scroll through files of wildly different lengths.
+                -- The preview's share of the width. Its height is the LIST's (the finders' rule): the panel follows
+                -- the number of rows. A longer preview raises it only up to `dock.geometry.<layout>.height_min`
+                -- (`content_rows`); the rest of it scrolls.
                 size = function()
                     local w = tonumber(list.preview and list.preview.width) or 0.5
-                    return math.max(20, math.floor(vim.o.columns * w)), math.max(1, list.shown_h)
+                    return math.max(20, math.floor(vim.o.columns * w)), list_rows() + 1 -- the file bar
                 end,
                 -- Re-read the file on the next paint. The chassis calls it when the preview is re-docked, and
                 -- `swap_view` when a new view takes over the block — a view swap keeps the same scratch buffer,
                 -- so without dropping `shown` the previous view's file would stay on screen.
+                content_rows = function()
+                    return list.preview_rows > 0 and list.preview_rows + 1 or 0 -- the bar
+                end,
                 reset = function()
-                    list.shown = nil
+                    list.shown = false -- not nil: "no file" has to be drawn too
                 end,
                 update = function(pan)
                     local ps = list.preview
+                    -- a view of entities that hold things (projects, workspaces, tabs): their contents as rows
+                    if ps and ps.rows then
+                        local v = ps.rows()
+                        local sig = v and (v.title .. "\n" .. table.concat(v.lines, "\n")) or ""
+                        if sig ~= list.shown then
+                            list.shown = sig
+                            api.nvim_buf_clear_namespace(pan.buf, preview_ns, 0, -1)
+                            if v then
+                                uipreview.render_file(pan, v.lines) -- a fresh buffer: no syntax of a file shown before
+                                surface.paint(pan, v.lines, rows.hls(#v.lines, v.spans, 0))
+                            else
+                                uipreview.render_empty(pan.buf, preview_ns, ps.empty)
+                            end
+                            preview_has(pan, v and #v.lines or 0)
+                        end
+                        if pan.win and is_valid_win(pan.win) then
+                            vim.wo[pan.win].winbar = v and v.title or ""
+                            vim.wo[pan.win].number = false
+                        end
+                        return
+                    end
                     local it = ps and ps.item and ps.item() or nil
                     local path = it and it.filename or nil
+                    -- The file bar. Asserted on EVERY call and after the rows are drawn: a window shown anew (the
+                    -- preview above) starts without it, and `render_file` swaps the buffer, which drops it.
+                    local function file_bar()
+                        if pan.win and is_valid_win(pan.win) then
+                            vim.wo[pan.win].winbar = path and uipreview.file_winbar(path) or ""
+                        end
+                    end
                     if path == list.shown then
+                        file_bar()
                         return
                     end
                     list.shown = path
                     if not path then
-                        list.shown_h = 1
                         uipreview.render_empty(pan.buf, preview_ns, ps and ps.empty)
+                        file_bar()
+                        preview_has(pan, 0)
                         return
                     end
                     local lines, ft = picker_source.read_preview(path, preview_lines())
-                    local prev_h = list.shown_h
-                    list.shown_h = #lines
                     api.nvim_buf_clear_namespace(pan.buf, preview_ns, 0, -1)
                     uipreview.render_file(pan, lines, ft)
+                    file_bar()
+                    preview_has(pan, #lines)
                     if pan.win and is_valid_win(pan.win) then
                         vim.wo[pan.win].number = (ps and ps.numbers) ~= false
-                    end
-                    -- Re-fit when the height this panel wants actually changed (a new file of a different
-                    -- length): the frame re-fits to the two panels' content, and the list — protected by
-                    -- `shrink_first` on this block — keeps its height through it.
-                    if list.shown_h ~= prev_h then
-                        local st = pan.frame
-                        if st and st.relayout then
-                            st.relayout()
-                        end
                     end
                 end,
                 keys = function(_, pan)
@@ -583,6 +713,29 @@ local function open_panel(spec)
         -- the divider between the list and the preview is dragged with the mouse and remembered under ONE name for every view
         split_key = "lvim-space",
         footer = { bars = { { text = spec.footer or "", hl = "LvimSpaceInfo" } } },
+        -- The search field over the list, as the finders have it. It is there from the start and NOT entered:
+        -- the panel opens in normal mode, `/` or `i` types (`M.focus_search`).
+        header = {
+            bars = {
+                {
+                    input = true,
+                    enter = false,
+                    scope_id = "list",
+                    prompt = require("lvim-space.ui.search").prompt(),
+                    placeholder = "C-f or / to filter",
+                    prompt_hl = "LvimUiPickerPrompt",
+                    input_hl = "LvimUiPickerInput",
+                    filetype = "lvim-space-search",
+                    on_change = function(q)
+                        M.filter_list(q)
+                    end,
+                    keys = function(ibuf)
+                        search_buf = ibuf
+                        bind_search_keys(ibuf)
+                    end,
+                },
+            },
+        },
         -- Sector navigation is the surface chassis default: <C-j> descends (list → footer bar → … messages),
         -- <C-k> ascends (footer → list → editor), exactly like the lvim-utils picker. The list keeps these for
         -- the chassis — entity REORDER lives on `K`/`J` (config.keymappings.action), NOT on <C-j>/<C-k> — so the
@@ -655,6 +808,8 @@ local function open_panel(spec)
         vim.wo[win].cursorline = not ((config.ui.rows or {}).stripes ~= false)
         vim.wo[win].signcolumn = "no"
         vim.wo[win].wrap = false
+        -- the first row of the window is the search field's: a blank bar keeps the rows below it
+        vim.wo[win].winbar = "%#LvimUiPeekFileBar# %="
         -- The lvim-space filetype drives cursor hiding (registered as a current-only panel_ft in M.init) and lets
         -- other tooling recognise the panel.
         vim.bo[buf].filetype = config.ui.filetype or "lvim-space"
@@ -756,6 +911,13 @@ local function swap_view(spec)
     local lines = spec.lines or {}
 
     local function apply()
+        -- the incoming view is not filtered: empty the field
+        filter.attach(nil)
+        if search_buf and is_valid_buf(search_buf) then
+            api.nvim_buf_set_lines(search_buf, 0, -1, false, { "" })
+            api.nvim_exec_autocmds("TextChanged", { buffer = search_buf })
+        end
+
         -- 1. The outgoing view's keys go, the chassis layer is restored — the incoming panel module binds
         --    its own on top, as after an open.
         reset_view_keys(buf)
@@ -771,13 +933,10 @@ local function swap_view(spec)
         local selected = math.max(1, math.min(spec.selected or 1, math.max(1, #lines)))
         set_view(win, selected, #lines)
 
-        -- 4. The preview: the incoming view's spec, then dock or park the block. `shown_h` is pre-read from
-        --    the initial selection so the re-fit below reserves the right rows in ONE pass.
+        -- 4. The preview: the incoming view's spec, then dock or park the block.
         p.live.preview = spec.preview
-        p.live.shown = nil
-        if spec.preview then
-            p.live.shown_h = preview_height(spec.preview.initial_path)
-        end
+        p.live.shown = false
+        p.live.preview_rows = 0
         if p.state.set_preview_visible then
             p.state.set_preview_visible(spec.preview ~= nil, preview_side())
         end

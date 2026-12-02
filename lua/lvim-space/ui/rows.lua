@@ -365,6 +365,10 @@ function M.hls(n, spans, sel)
             -- an image mark inside the text (a remote project's): its own group above the stripe / accent
             out[#out + 1] = { i - 1, sp.mark[1], sp.mark[2], sp.mark[3], 220 }
         end
+        -- the characters the search field matched, in the finders' colour, above every other accent
+        for _, m in ipairs(sp and sp.matches or {}) do
+            out[#out + 1] = { i - 1, m[1], m[2], "LvimUiMsgAreaMatch", 250 }
+        end
     end
     return out
 end

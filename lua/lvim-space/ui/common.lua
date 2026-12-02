@@ -9,7 +9,7 @@ local rows = require("lvim-space.ui.rows")
 local notify = require("lvim-space.api.notify")
 local state = require("lvim-space.api.state")
 local ui = require("lvim-space.ui")
-local picker = require("lvim-picker")
+local inside = require("lvim-space.ui.inside")
 local surface = require("lvim-ui.surface")
 
 local M = {}
@@ -430,34 +430,34 @@ M.init_entity_list = function(
 
     actual_cursor_line = math.max(1, math.min(actual_cursor_line, #display_lines))
 
-    -- The FILES view gets the PREVIEW panel beside the list (the only entity that names a file): the shared
-    -- `lvim-ui.preview` — the same one the pickers use — showing the file under the cursor and following it as
-    -- the cursor moves. `item()` resolves the CURSOR row through the same line→id map the panel's actions use,
-    -- so the preview can never drift from what the keys act on.
+    -- Every view has the PREVIEW beside the list: the files view shows the file under the cursor (the shared
+    -- `lvim-ui.preview` look), the others what is IN the entity under it (`ui.inside`). `item()` / `rows()`
+    -- resolve the CURSOR row through the same line → id map the panel's actions use, so the preview can never
+    -- drift from what the keys act on.
+    local result
     local preview_spec
     local pv = (config.ui or {}).preview or {}
-    if entity_def.name == "file" and pv.enabled ~= false and not is_list_empty then
-        preview_spec = {
-            side = pv.side,
-            width = pv.width,
-            numbers = pv.numbers,
-            empty = pv.empty,
-            item = function()
+    if pv.enabled ~= false then
+        preview_spec = { side = pv.side, width = pv.width, numbers = pv.numbers, empty = pv.empty }
+        if entity_def.name == "file" then
+            preview_spec.item = function()
                 local id = M.get_id_at_cursor(id_to_line_map)
                 -- a file entity's id IS its absolute path (see files.lua)
                 if type(id) == "string" and id ~= "" then
                     return { filename = id }
                 end
                 return nil
-            end,
-        }
-        -- The INITIAL selection's file, resolved HERE (the panel's cursor isn't set until it opens, so `item()`
-        -- can't be used pre-open) so open_panel can pre-size the preview and reserve its full height on the first
-        -- pass — no async grow, no zone bounce on the way back. A file entity's id IS its absolute path.
-        local init_ent = entities_list[actual_cursor_line]
-        local init_path = init_ent and (init_ent.id or init_ent.path or init_ent.filePath)
-        if type(init_path) == "string" and init_path ~= "" then
-            preview_spec.initial_path = init_path
+            end
+        else
+            preview_spec.rows = function()
+                local id = M.get_id_at_cursor((result and result.id_list_map) or id_to_line_map)
+                for _, ent in ipairs((result and result.entities) or entities_list) do
+                    if id ~= nil and ent[id_field] == id then
+                        return inside.of(entity_def.name, ent)
+                    end
+                end
+                return nil
+            end
         end
     end
 
@@ -478,7 +478,7 @@ M.init_entity_list = function(
     vim.bo[buf_handle].modifiable = false
     vim.bo[buf_handle].buftype = "nofile"
 
-    local result = {
+    result = {
         buf = buf_handle,
         win = win_handle,
         is_empty = is_list_empty,
@@ -493,94 +493,10 @@ M.init_entity_list = function(
     -- returns, in each panel's `setup_keymaps`) — not a plain hint string here. The old `entity_def.info` /
     -- `info_empty` lang lines are kept only for reference / error guidance.
 
-    -- Embedded filter: `/` opens the shared lvim-utils picker over the CURRENT list (same dock zone as the
-    -- panel), so every entity panel gains fuzzy filtering. Confirming a row jumps the panel cursor to that
-    -- entity and fires the panel's own switch action (whatever each panel bound to `action.switch`) — so the
-    -- filter REUSES the existing select flow rather than reimplementing it. `/` is free across the panels
-    -- (not a navigation/action key, not in key_control). No-op for an empty list. The closure reads the LIVE
-    -- `result.entities` / `result.id_list_map` (which every panel refresh refills in place) so the filter is
-    -- never built from a list the panel has since replaced.
-    if not is_list_empty then
-        local switch_key = (config.keymappings.action and config.keymappings.action.switch) or "<Space>"
-        vim.keymap.set("n", "/", function()
-            local items = {}
-            for _, ent in ipairs(result.entities) do
-                local text = (line_formatter_fn and line_formatter_fn(ent)) or ent.name or ent.path or "???"
-                local item = { text = text, _id = ent[result.id_field or "id"] }
-                if entity_def.name == "file" then
-                    item.path = ent.path or ent.filePath or ent.id
-                end
-                items[#items + 1] = item
-            end
-            -- The finder takes this panel's zone, so a way out re-opens the panel (a module per entity): Esc / <BS>
-            -- step BACK to it, a confirmed row re-opens it with the cursor on that entity and fires its switch action.
-            local PANELS = { file = "files", project = "projects", workspace = "workspaces", tab = "tabs" }
-            local function reopen()
-                local mod = PANELS[entity_def.name]
-                if mod then
-                    pcall(function()
-                        require("lvim-space.ui." .. mod).init()
-                    end)
-                end
-            end
-            local function jump_and_switch(it)
-                local target_line
-                for line_no, id in pairs(result.id_list_map) do
-                    if tostring(id) == tostring(it._id) then
-                        target_line = line_no
-                        break
-                    end
-                end
-                local win = state.ui and state.ui.content and state.ui.content.win
-                if win and vim.api.nvim_win_is_valid(win) then
-                    vim.api.nvim_set_current_win(win)
-                    if target_line then
-                        pcall(vim.api.nvim_win_set_cursor, win, { target_line, 0 })
-                    end
-                    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(switch_key, true, false, true), "m", false)
-                end
-            end
-            picker.open({
-                title = "Filter " .. (state.lang[entity_def.title] or entity_def.name),
-                layout = config.ui.mode,
-                items = items,
-                -- the files are previewed as the search of files does (read off the main thread, following the cursor)
-                preview_file_of = entity_def.name == "file" and function(it)
-                    local path = it and it.path
-                    if not path or path == "" then
-                        return nil
-                    end
-                    return { path = vim.fn.fnamemodify(path, ":p") }
-                end or nil,
-                -- one-shot, as the search of files: the finder closes on select and the panel comes back in the same zone
-                force = { area = { auto_hide = true }, bottom = { auto_hide = true } },
-                replace_before_close = true,
-                on_confirm = function(it)
-                    if not it or it._id == nil then
-                        reopen()
-                        return
-                    end
-                    reopen()
-                    -- the panel is drawn by `init`; its list is read live, so the jump waits for the next tick
-                    vim.schedule(function()
-                        -- the refreshed panel replaced `result`'s maps: read the ones it holds now
-                        jump_and_switch(it)
-                    end)
-                end,
-                on_cancel = reopen,
-                keys = {
-                    {
-                        key = "<BS>",
-                        name = "back",
-                        mode = "n",
-                        run = function(_, close)
-                            reopen()
-                            close()
-                        end,
-                    },
-                },
-            })
-        end, { buffer = buf_handle, noremap = true, silent = true, nowait = true })
+    -- The search field over the list filters THIS view's rows; `<C-f>`, `/` and `i` type into it.
+    ui.attach_filter(result)
+    for _, lhs in ipairs({ "<C-f>", "/", "i" }) do
+        vim.keymap.set("n", lhs, ui.focus_search, { buffer = buf_handle, noremap = true, silent = true, nowait = true })
     end
 
     return result
@@ -658,6 +574,11 @@ M.reorder_entity = function(opts)
     local entities = opts.entities or {}
     local count = #entities
     if count == 0 then
+        return
+    end
+    -- the rows of a filtered list are not the list: there is no neighbour to swap with
+    if require("lvim-space.ui.filter").active() then
+        notify.info("Clear the filter to reorder")
         return
     end
     local line = vim.api.nvim_win_get_cursor(ctx.win)[1]

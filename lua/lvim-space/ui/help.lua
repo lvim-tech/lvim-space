@@ -54,6 +54,7 @@ function M.show()
     for _, e in ipairs(PANELS) do
         add(global[e[1]], e[2])
     end
+    add("/", "filter this list (also <C-f>, i)")
     add(action.help, "this help")
     require("lvim-ui").help({
         title = "Space keymaps",

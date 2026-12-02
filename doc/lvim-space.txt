@@ -29,8 +29,10 @@ statusline staying above it), optionally as a centred float or a bottom dock.
 
 File search is the shared lvim-picker finder: a fuzzy finder that filters as you
 type, shows coloured filetype devicons, and opens the chosen file (recording it
-in the active tab) or in a split. Every entity panel also gains a `/` key that
-opens that same picker over the current list.
+in the active tab) or in a split. Every entity panel also has a filter field over
+its list that narrows the rows as you type (<C-f>, `/` or `i`). Every panel has a preview of
+the row under the cursor: a project's workspaces, a workspace's tabs, a tab's
+files, and in the files panel the file itself, under a bar naming it.
 
 ==============================================================================
 2. REQUIREMENTS                                     *lvim-space-requirements*
@@ -42,8 +44,7 @@ opens that same picker over the current list.
     binding and the cursor hiding. REQUIRED.
   - lvim-ui (lvim-tech/lvim-ui) — the panel surface, the file preview and the
     input popup. REQUIRED.
-  - lvim-picker (lvim-tech/lvim-fuzzy-picker) — the file search and the `/` filter;
-    it pulls lvim-fuzzy. REQUIRED.
+  - lvim-picker (lvim-tech/lvim-fuzzy-picker) — the file search; it pulls lvim-fuzzy. REQUIRED.
   - lvim-msgarea (lvim-tech/lvim-msgarea) — the zone the "area" layout docks
     above. Optional.
   - lvim-pack (lvim-tech/lvim-pack) — remote (SSH) projects. Optional.
@@ -331,9 +332,11 @@ tab. Candidates come from the `search` command (run in the project root).
 The split keys are chords (`<C-v>`/`<C-x>`, not plain v/h) because the picker
 also binds row actions while you are typing the query.
 
-The `/` key inside an entity panel opens the same picker over the CURRENT list
-(filter "Projects"/"Workspaces"/"Tabs"/"Files"); confirming jumps the panel
-cursor to the chosen entity and triggers its switch action.
+Every entity panel has a filter field over its list. The panel opens in normal
+mode; <C-f>, `/` or `i` types into the field and the rows are filtered as you type.
+While typing, <C-j>/<C-k> (<C-n>/<C-p>, the arrows) move the selection, <CR>
+enters the selected row and <Esc> (or <C-f>) returns to the list with the filter kept.
+The rows of a filtered list cannot be reordered.
 
 ==============================================================================
 9. COMMANDS                                              *lvim-space-commands*

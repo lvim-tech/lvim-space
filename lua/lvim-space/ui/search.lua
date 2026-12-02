@@ -39,6 +39,9 @@ end
 
 local M = {}
 
+--- The search badge, for the field over a panel's list as well.
+M.prompt = search_prompt
+
 ---Open the selected file in the best non-plugin editor window AND add it to the active tab's buffer list,
 ---persisting the change — preserving the legacy search on-select behaviour 1:1 (open + record + save), via
 ---the existing data / session functions. No panel is opened.
