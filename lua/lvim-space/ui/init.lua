@@ -794,7 +794,14 @@ local function open_panel(spec)
         close_panel()
         swap_ctx.opener = api.nvim_get_current_win()
         st = surface.open(cfg)
-        local pan = st and st.panels and st.panels[1]
+        -- The list is found by its block id, never by position: a preview docked on the LEFT is `panels[1]`.
+        local pan
+        for _, p in ipairs(st and st.panels or {}) do
+            if p.id == "list" then
+                pan = p
+                break
+            end
+        end
         if not (pan and is_valid_buf(pan.buf) and is_valid_win(pan.win)) then
             return
         end
