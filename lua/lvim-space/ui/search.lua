@@ -188,6 +188,7 @@ M.init = function(opts)
         -- no inactive→active→inactive flip of the editor's focus-dependent highlights (the last "backdrop tremble"
         -- on the way back). The finder's own close afterwards is a no-op (already evicted).
         replace_before_close = true,
+        start_in_list = false, -- a search the person asked for: type at once
         on_confirm = function(item)
             local abs = item_abs(item)
             if abs then
