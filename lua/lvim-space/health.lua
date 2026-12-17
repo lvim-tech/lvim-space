@@ -17,11 +17,11 @@ function M.check()
     health.start("lvim-space")
 
     -- Neovim version --------------------------------------------------------
-    -- 0.12: what the chassis this plugin renders through (lvim-utils, lvim-ui, lvim-picker) requires.
-    if vim.fn.has("nvim-0.12") == 1 then
-        health.ok("Neovim >= 0.12")
+    -- 0.13: what the chassis this plugin renders through (lvim-utils, lvim-ui, lvim-picker) requires.
+    if vim.fn.has("nvim-0.13") == 1 then
+        health.ok("Neovim >= 0.13")
     else
-        health.error("Neovim >= 0.12 is required (lvim-utils / lvim-ui / lvim-picker need it)")
+        health.error("Neovim >= 0.13 is required (lvim-utils / lvim-ui / lvim-picker need it)")
     end
 
     -- Persistence backend (hard requirement) --------------------------------

@@ -37,7 +37,7 @@ files, and in the files panel the file itself, under a bar naming it.
 ==============================================================================
 2. REQUIREMENTS                                     *lvim-space-requirements*
 
-  - Neovim >= 0.12 (what lvim-utils, lvim-ui and lvim-picker require)
+  - Neovim >= 0.13 (what lvim-utils, lvim-ui and lvim-picker require)
   - sqlite.lua (kkharji/sqlite.lua) — the session persistence backend; lvim-
     space cannot store any state without it. REQUIRED.
   - lvim-utils (lvim-tech/lvim-utils) — the colour palette, the highlight
@@ -421,7 +421,7 @@ Panel backgrounds drop to NONE when the active theme is transparent.
 
 `:checkhealth lvim-space` validates the runtime:
 
-  - Neovim >= 0.12.
+  - Neovim >= 0.13.
   - sqlite.lua present (ERROR if missing — it is the persistence backend).
   - lvim-utils, lvim-ui and lvim-picker loadable, each reported under its own
     name (ERROR naming the missing one).

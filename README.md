@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/6c20d82b-abb5-445a-a630-2aca3adb76ae
 
 ## Installation
 
-Requires Neovim >= 0.12, [sqlite.lua](https://github.com/kkharji/sqlite.lua), [lvim-utils](https://github.com/lvim-tech/lvim-utils),
+Requires Neovim >= 0.13, [sqlite.lua](https://github.com/kkharji/sqlite.lua), [lvim-utils](https://github.com/lvim-tech/lvim-utils),
 [lvim-ui](https://github.com/lvim-tech/lvim-ui) and [lvim-picker](https://github.com/lvim-tech/lvim-fuzzy-picker) (which pulls
 [lvim-fuzzy](https://github.com/lvim-tech/lvim-fuzzy-nvim)). Optional:
 [lvim-msgarea](https://github.com/lvim-tech/lvim-msgarea) (the area dock),
@@ -629,7 +629,7 @@ If `autosave = false`, persist the full state manually:
 
 ## Requirements
 
-- **Neovim 0.12+** (what lvim-utils, lvim-ui and lvim-picker require)
+- **Neovim 0.13+** (what lvim-utils, lvim-ui and lvim-picker require)
 - **[sqlite.lua](https://github.com/kkharji/sqlite.lua)** — the session persistence backend (**required**; no state can be stored without it)
 - **[lvim-utils](https://github.com/lvim-tech/lvim-utils)** — the colour palette, highlight binding and cursor hiding (**required**)
 - **[lvim-ui](https://github.com/lvim-tech/lvim-ui)** — the panel surface, the file preview and the input popup (**required**)
